@@ -11,15 +11,28 @@ static constexpr uint32_t MEASUREMENT_TIMEOUT_US = 80000;  // Maximum time to wa
 
 void IRAM_ATTR UltrasonicSensorStore::gpio_intr(UltrasonicSensorStore *arg) {
   uint32_t now = micros();
+  //FB - Additional logging - START
+  ESP_LOGV(TAG, "Entered gpio_intr wit arg", arg, now);
+  //FB - Additional logging - END
   if (!arg->echo_start || (now - arg->echo_start_us) <= DEBOUNCE_US) {
     arg->echo_start_us = now;
     arg->echo_start = true;
+    //FB - Additional logging - START
+    ESP_LOGV(TAG, "Set arg->echo_start_us to", now, "and arg-echo_start to TRUE");
+    //FB - Additional logging - END
   } else {
     arg->echo_end_us = now;
     arg->echo_end = true;
+    //FB - Additional logging - START
+    ESP_LOGV(TAG, "Set arg->echo_end_us to", now, "and arg-echo_end to TRUE");
+    //FB - Additional logging - END
   }
 }
 
+//This function sends the ultrasonic pulse and 
+//records the measurement_start_us_ once the signal has been sent and
+//locks the measurement_pending_ (sets it to true)
+//FB - I moved the recording of the current time, i.e. the measurement_start_us_ to the start of the digital write - might improve accuracy?
 void IRAM_ATTR UltrasonicSensorComponent::send_trigger_pulse_() {
   InterruptLock lock;
   this->store_.echo_start_us = 0;
@@ -27,10 +40,10 @@ void IRAM_ATTR UltrasonicSensorComponent::send_trigger_pulse_() {
   this->store_.echo_start = false;
   this->store_.echo_end = false;
   this->trigger_pin_isr_.digital_write(true);
+  this->measurement_start_us_ = micros();
   delayMicroseconds(this->pulse_time_us_);
   this->trigger_pin_isr_.digital_write(false);
   this->measurement_pending_ = true;
-  this->measurement_start_us_ = micros();
 }
 
 void UltrasonicSensorComponent::setup() {
@@ -53,6 +66,12 @@ void UltrasonicSensorComponent::loop() {
     return;
   }
 
+  //FB - Additional logging - START
+  uint32_t now = micros();
+  ESP_LOGD(TAG, "Loop started. measurement_pending: %d, measurement_start_us: %lu, now: %lu",
+           this->measurement_pending_, this->measurement_start_us_, now);
+  //FB - Additional logging - END
+
   if (this->store_.echo_end) {
     uint32_t pulse_duration = this->store_.echo_end_us - this->store_.echo_start_us;
     ESP_LOGV(TAG, "Echo took %" PRIu32 "us", pulse_duration);
@@ -64,8 +83,11 @@ void UltrasonicSensorComponent::loop() {
   }
 
   uint32_t elapsed = micros() - this->measurement_start_us_;
+  //FB - Additional logging - START
+  ESP_LOGD(TAG, "Elapsed time: %" PRIu32 "us", elapsed); // Add elapsed time logging
+  //FB - Additional logging - END
   if (elapsed >= MEASUREMENT_TIMEOUT_US) {
-    ESP_LOGD(TAG, "'%s' - Measurement timed out after %" PRIu32 "us", this->name_.c_str(), elapsed);
+    ESP_LOGD(TAG, "FB'%s' - Measurement timed out after %" PRIu32 "us", this->name_.c_str(), elapsed);
     this->publish_state(NAN);
     this->measurement_pending_ = false;
   }
